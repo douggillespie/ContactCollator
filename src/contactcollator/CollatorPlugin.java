@@ -39,17 +39,17 @@ public class CollatorPlugin implements PamPluginInterface {
 
 	@Override
 	public String getVersion() {
-		return "1.8.0";
+		return "2.0.0";
 	}
 
 	@Override
 	public String getPamVerDevelopedOn() {
-		return "2.02.18b";
+		return "2.02.19f";
 	}
 
 	@Override
 	public String getPamVerTestedOn() {
-		return "2.02.18b";
+		return "2.02.19f";
 	}
 
 	@Override
