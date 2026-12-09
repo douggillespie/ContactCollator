@@ -1,10 +1,13 @@
 package contactcollator;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.ListIterator;
 
 import Localiser.algorithms.locErrors.LocaliserError;
 import PamController.PamController;
+import PamDetection.AbstractLocalisation;
+import PamUtils.PamCalendar;
 import PamguardMVC.PamDataBlock;
 import PamguardMVC.PamDataUnit;
 import PamguardMVC.RawDataHolder;
@@ -16,6 +19,9 @@ import clipgenerator.ClipDataUnit;
 import contactcollator.bearings.BearingSummary;
 import contactcollator.bearings.BearingSummaryLocalisation;
 import contactcollator.bearings.HeadingHistogram;
+import contactcollator.localisations.ContactLocalisationSummary;
+import contactcollator.localisations.LocalisationSummary;
+import contactcollator.localisations.SummaryLocalisation;
 import contactcollator.trigger.CollatorTriggerData;
 import group3dlocaliser.Group3DDataUnit;
 
@@ -27,7 +33,7 @@ import group3dlocaliser.Group3DDataUnit;
  * @author dg50
  *
  */
-public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Cloneable {
+public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder, Cloneable {
 		
 	private CollatorTriggerData triggerData;
 	
@@ -37,7 +43,8 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 
 	private String streamName;
 	
-	private HeadingHistogram headingHistogram;
+//	private HeadingHistogram headingHistogram;
+	private HashMap<Integer, HeadingHistogram>	headingHistograms;
 	
 	private ArrayList<Long> triggerUTCs;
 	
@@ -62,12 +69,17 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 	private Group3DDataUnit group3DDataUnit;
 	
 	private float rawDataSampleRate;
+
+	private String lastFoundName;
+	private PamDataBlock<PamDataUnit> lastFoundBlock;
+
+	private ContactLocalisationSummary localisationSummary;
 	
 	//Adding final strings for group3d loc name, because the dataunits are returning null for parentdatablock
 	private final String group3dLF = "Group 3D Localiser LF, Group";
 	private final String group3dMF = "Group 3D Localiser MF, Group";
 
-	
+	private String jsonLocalisationError;
 
 	/**
 	 * Real time constructor
@@ -81,6 +93,7 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 	 */
 	public CollatorDataUnit(long timeMilliseconds, int channelBitmap, long startSample, float sampleRate, int durationSamples, CollatorTriggerData triggerData, String streamName, double[][] wavData) {
 		super(timeMilliseconds, triggerData.getStartTime(), startSample, durationSamples, channelBitmap, null, triggerData.getTriggerName(), wavData, sampleRate);
+//		System.out.printf("Create clip at %s trig time %s\n",PamCalendar.formatDBDateTime(timeMilliseconds) , PamCalendar.formatDBDateTime(triggerData.getStartTime()));
 		this.triggerData = triggerData;
 		this.streamName = streamName;
 	}
@@ -119,7 +132,7 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 	 */
 	public void setBearingSummary(BearingSummaryLocalisation bearingSummaryLocalisation) {
 		this.bearingSummaryLocalisation = bearingSummaryLocalisation;
-		this.setLocalisation(bearingSummaryLocalisation);
+//		this.setLocalisation(bearingSummaryLocalisation);
 	}
 
 	/**
@@ -156,19 +169,24 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 	public void setTriggerData(CollatorTriggerData triggerData) {
 		this.triggerData = triggerData;
 	}
+	
+	public int getTriggerChannelMap() {
+		if (triggerData == null) {
+			return 0;
+		}
+		return triggerData.getChannelBitmap();
+	}
+
+	@Override
+	public int getChannelBitmap() {
+		return super.getChannelBitmap();
+	}
 
 	/**
 	 * @return the streamName
 	 */
 	public String getStreamName() {
 		return streamName;
-	}
-
-	/**
-	 * @return the headingHistogram
-	 */
-	public HeadingHistogram getHeadingHistogram() {
-		return headingHistogram;
 	}
 
 	public String getSpeciesID() {
@@ -258,12 +276,7 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 	
 	}
 
-	/**
-	 * @param headingHistogram the headingHistogram to set
-	 */
-	public void setHeadingHistogram(HeadingHistogram headingHistogram) {
-		this.headingHistogram = headingHistogram;
-	}
+
 	
 	public void setTriggerUTCs(ArrayList<Long> trigTimes) {
 		this.triggerUTCs = trigTimes;
@@ -321,8 +334,6 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 
 	}
 	
-	private String lastFoundName;
-	private PamDataBlock<PamDataUnit> lastFoundBlock;
 	
 	public PamDataBlock<PamDataUnit> findTriggerDataBlock(String dataName){
 		if (dataName == null) {
@@ -367,6 +378,10 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 	}
 	
 	public CollatorDataUnit clone() {
+		CollatorTriggerData newTtriggerData = this.getTriggerData();
+		if (newTtriggerData != null) {
+			newTtriggerData = newTtriggerData.clone();
+		}
 		CollatorDataUnit newUnit = new CollatorDataUnit(this.getTimeMilliseconds(),
 				this.getChannelBitmap(),
 				this.getStartSample(),
@@ -375,13 +390,29 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 				this.getTriggerData(),
 				this.getStreamName(),
 				this.getWaveData());
+		newUnit.setBasicData(getBasicData().clone());
 		newUnit.setUID(this.getUID());
 		newUnit.setDataTransforms(this.getDataTransforms());
 		newUnit.setBearingSummary(this.getBearingSummaryLocalisation());
-		newUnit.setHeadingHistogram(this.getHeadingHistogram());
+		newUnit.setLocalisationSummary(localisationSummary);
+		newUnit.setHeadingHistograms(this.getHeadingHistograms());
 		newUnit.setTriggerUTCs(this.triggerUTCs);
 		return newUnit;
 		
+	}
+
+	/**
+	 * @return the headingHistograms
+	 */
+	public HashMap<Integer, HeadingHistogram> getHeadingHistograms() {
+		return headingHistograms;
+	}
+
+	/**
+	 * @param headingHistograms the headingHistograms to set
+	 */
+	public void setHeadingHistograms(HashMap<Integer, HeadingHistogram> headingHistograms) {
+		this.headingHistograms = headingHistograms;
 	}
 
 	public Group3DDataUnit getGroup3DDataUnit() {
@@ -426,5 +457,72 @@ public class CollatorDataUnit extends ClipDataUnit implements RawDataHolder,Clon
 	public float getRawDataSampleRate() {
 		return this.rawDataSampleRate;
 	}
+	
+	
+
+	@Override
+	public AbstractLocalisation getLocalisation() {
+//		AbstractLocalisation absLoc = super.getLocalisation();
+		if (localisationSummary != null) {
+			if (localisationSummary.getSummaries().size() > 0) {
+				LocalisationSummary firstLoc = localisationSummary.getSummaries().get(0);
+				return new SummaryLocalisation(this, firstLoc, firstLoc.getHydrophoneMap());
+			}
+		}
+		return bearingSummaryLocalisation;
+	}
+
+	public void setLocalisationSummary(ContactLocalisationSummary localisationSummary) {
+		this.localisationSummary = localisationSummary;
+	}
+
+	/**
+	 * @return the setLocalisationSummary
+	 */
+	public ContactLocalisationSummary getLocalisationSummary() {
+		return localisationSummary;
+	}
+
+	/**
+	 * Set a localisation error string
+	 * @param jsonError
+	 */
+	public void setJsonLocalisationError(String jsonError) {
+		this.jsonLocalisationError = jsonError;
+	}
+
+	/**
+	 * @return the jsonLocalisationError
+	 */
+	public String getJsonLocalisationError() {
+		return jsonLocalisationError;
+	}
+
+	@Override
+	public String getSummaryString() {
+		String str = super.getSummaryString();
+		if (triggerData.getDataList() != null) {
+			String more = String.format("<br>N entries: %d<br>", triggerData.getDataList().size());
+			AbstractLocalisation loc = getLocalisation();
+			if (loc != null) {
+				more += loc.toString() + "<br>";
+				LocaliserError locErr = loc.getLocError(0);
+				if (locErr != null) {
+					more += locErr.toString() + "<br>";
+				}
+			}
+			int pos = str.indexOf("<p><b>Trigger:</b><br>");
+			if (pos < 0) 
+				pos = str.length();
+			str = str.substring(0, pos-1) + more + str.substring(pos);
+		}
+		return str;
+	}
+	
+	public int getDetectionCount() {
+		return triggerData.getDataList().size();
+	}
+
+
 
 }
